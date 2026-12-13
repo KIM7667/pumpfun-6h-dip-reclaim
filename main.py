@@ -8,6 +8,14 @@ take-profit, a trailing stop and a hard stop-loss. Positions that go nowhere
 are cut on a time stop so the five position slots keep rotating into fresh
 coins, which also keeps the distinct-coin round-trip count climbing.
 
+Sizing and exits follow proven demand toward graduation: a pump.fun curve
+completes at 85 SOL of real reserves and the harness then closes the position
+at the curve's final (highest) reserves price, so stake caps scale with real
+reserves instead of stopping at an arbitrary ceiling, winners are pyramided
+while the curve still has room to run, and once a held coin is within reach
+of completion the profit-taking exits widen so the completion close, not a
+trailing stop on ordinary graduation-leg volatility, ends the trade.
+
 Everything is decided from harness state only: no clock, no network, no
 randomness. Prices come from the virtual reserves of each curve; flow comes
 from the TradeEvents the harness streams.
@@ -40,16 +48,28 @@ MIN_AGE_SLOTS = 20
 
 # --- sizing ----------------------------------------------------------------
 STAKE_FRAC = 0.12         # of free cash, before the harness size cap
+STAKE_CAP = 60 * SOL // 100   # 0.60 SOL: size follows proven demand (the harness
+                              # cap is 1% of real reserves, so this only binds
+                              # on curves already holding >= 60 SOL real)
 MIN_STAKE = 3 * SOL // 100     # 0.02 SOL: below this, fees eat the edge
 BAR_BUY = SOL // 100      # 0.01 SOL: the guardrail round-trip minimum
+
+# --- graduation ------------------------------------------------------------
+GRAD_REAL = 85 * SOL      # a curve completes at 85 SOL of real reserves; the
+                          # harness then closes positions at the final price
+NEAR_GRAD_REAL = 60 * SOL  # within reach of completion: widen profit exits
+PYRAMID_MAX_REAL = 75 * SOL  # no adds past here: under ~20% price room remains
+PYRAMID_TOTAL_CAP = 1 * SOL  # most cost one pyramided position may carry
 
 # --- exits -----------------------------------------------------------------
 TP_PARTIAL_R = 1.5       # sell half here, once
 TP_PARTIAL_FRAC = 0.3
 TP_FULL_R = 3.0           # sell everything here
+TP_FULL_GRAD_R = 5.0      # near graduation: let the completion close exit first
 SL_R = 0.90               # hard stop-loss vs entry price
 TRAIL_ARM_R = 1.3        # trailing stop arms once up this much
 TRAIL_FRAC = 0.76         # sell when price falls to this fraction of post-entry peak
+TRAIL_FRAC_GRAD = 0.68    # near graduation: ride through graduation-leg dips
 TIME_STOP_SLOTS = 3600    # cut a position that is not working by then
 TIME_STOP_MIN_R = 1.05
 FORCE_EXIT_SLOTS = 9000  # cut anything held this long, whatever it shows
@@ -231,6 +251,8 @@ def exit_orders(state, slot):
         if holding is None or holding.token_amount <= 0:
             continue
         curve = state.curves.get(mint)
+        if curve is not None and curve.complete:
+            continue  # the harness closes completed curves itself, at the final price
         price = curve_price(curve)
         if price <= 0 or pos.entry_price <= 0:
             continue
@@ -239,14 +261,20 @@ def exit_orders(state, slot):
         r = price / pos.entry_price
         held = slot - pos.entry_slot
         coin = coins.get(mint)
+        # Near graduation the completion close pays the curve's highest price,
+        # so profit-taking exits widen; loss exits (stop-loss, creator sell,
+        # dead coin) stay exactly as strict.
+        near_grad = curve is not None and curve.real_quote_reserves >= NEAR_GRAD_REAL
+        tp_full = TP_FULL_GRAD_R if near_grad else TP_FULL_R
+        trail_frac = TRAIL_FRAC_GRAD if near_grad else TRAIL_FRAC
         sell_frac = 0.0
         if coin is not None and coin.dev_sold:
             sell_frac = 1.0
         elif r <= SL_R:
             sell_frac = 1.0
-        elif r >= TP_FULL_R:
+        elif r >= tp_full:
             sell_frac = 1.0
-        elif pos.peak_price >= pos.entry_price * TRAIL_ARM_R and price <= pos.peak_price * TRAIL_FRAC:
+        elif pos.peak_price >= pos.entry_price * TRAIL_ARM_R and price <= pos.peak_price * trail_frac:
             sell_frac = 1.0
         elif held >= FORCE_EXIT_SLOTS:
             sell_frac = 1.0
@@ -270,6 +298,9 @@ def exit_orders(state, slot):
                 })
             continue
         # Pyramid: add to a winner that is pressing its peak with buyers ahead.
+        # Adds stop once the curve nears completion: the remaining price room
+        # no longer pays for the reversal risk, and the completion close will
+        # exit the position already held at the curve's final price.
         if holding.token_amount > 0 and holding.cost_lamports > 0:
             pos.entry_price = holding.cost_lamports / holding.token_amount
         coin = coins.get(mint)
@@ -278,8 +309,8 @@ def exit_orders(state, slot):
             and r >= 1.25
             and price >= pos.peak_price * 0.92
             and slot - pos.last_add_slot >= 600
-            and holding.cost_lamports < 3 * SOL // 5
-            and curve is not None and curve.real_quote_reserves >= 10 * SOL
+            and holding.cost_lamports < PYRAMID_TOTAL_CAP
+            and curve is not None and 10 * SOL <= curve.real_quote_reserves < PYRAMID_MAX_REAL
             and coin is not None and not coin.dev_sold
         ):
             buy_vol = sum(a for _, a in coin.flow if a > 0)
@@ -413,7 +444,7 @@ def on_batch(state, batch):
         else:
             conviction = 1.0 + min(score / 12.0, 0.8)
             stake = int(free * stake_frac * conviction)
-            stake = min(stake, cap, 35 * SOL // 100)
+            stake = min(stake, cap, STAKE_CAP)
             if stake < MIN_STAKE:
                 continue
         if free < stake + tx:

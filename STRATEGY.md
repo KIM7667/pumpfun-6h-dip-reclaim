@@ -22,7 +22,9 @@ latency, 5 open positions, 1% of real reserves per order).
   has not sold, coin age 20-9,000 slots.
 
 Stake: 12% of free cash scaled by flow conviction (up to +80%), capped
-by the harness size cap and 0.35 SOL; minimum 0.03 SOL.
+by the harness size cap (1% of real reserves) and 0.60 SOL, so size
+follows proven demand on high-reserve curves instead of stopping at an
+arbitrary ceiling; minimum 0.03 SOL.
 
 ## Bar track
 
@@ -37,6 +39,12 @@ slots unless clearly working.
 - Stop-loss at 0.90x blended entry; immediate exit on a creator sell.
 - Sell 30% at 1.5x; trailing stop at 76% of the post-entry peak once up
   30%; full take-profit at 3x.
+- Graduation-aware: a curve completes at 85 SOL of real reserves and the
+  harness closes the position at the final (highest) reserves price. At
+  60 SOL or more of real reserves the full take-profit widens to 5x and
+  the trailing stop to 68% of peak, so the completion close ends the
+  trade instead of a stop on graduation-leg volatility; loss exits stay
+  unchanged, and completed curves are left to the harness close.
 - Early cut: still below 0.97x after 1,200 slots. Time stop at 3,600
   slots unless up 5%; force exit at 9,000 slots; dead-coin exit after
   500 slots without a trade.
@@ -44,8 +52,10 @@ slots unless clearly working.
 ## Pyramiding
 
 A strict position up at least 25%, pressing within 8% of its peak with
-buy flow ahead and at least 10 SOL of real reserves, gets one 0.15 SOL
-add per 600 slots, up to 0.6 SOL total cost.
+buy flow ahead and 10-75 SOL of real reserves, gets one 0.15 SOL add
+per 600 slots, up to 1.0 SOL total cost. Adds stop at 75 SOL of real
+reserves: under ~20% of price room remains to completion, which no
+longer pays for the reversal risk on new money.
 
 ## Risk
 

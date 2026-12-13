@@ -20,12 +20,18 @@ toward it while buyers still outnumber sellers, then buys a capped slice.
   below, then a reclaim into the 80-90% band with buy flow ahead of sell
   flow, at least 5 SOL of real reserves and a broad buyer base. Coins the
   creator has sold are never entered.
-- Sizing: a fraction of free cash scaled by flow conviction, never above
-  the harness size cap; winners pressing their peak are pyramided once
-  they are up 25% with buyers still ahead.
+- Sizing: a fraction of free cash scaled by flow conviction, capped at
+  0.60 SOL and never above the harness size cap (1% of real reserves),
+  so proven high-reserve coins carry more size; winners pressing their
+  peak are pyramided once they are up 25% with buyers still ahead, up
+  to 1.0 SOL total cost and only while the curve is below 75 SOL of
+  real reserves.
 - Exits: hard stop-loss, a partial take-profit, a trailing stop off the
   post-entry peak, an early cut for positions still under water after
   1,200 slots, time stops, and an immediate exit if the creator sells.
+  Near graduation (60+ SOL of real reserves, completion at 85 SOL) the
+  profit-taking exits widen so the harness's completion close at the
+  curve's final price ends the trade.
 - Guardrails: small bar-filling trades on fresh coins keep the distinct
   round-trip count pacing ahead of the 20-coin minimum, and new entries
   stop if equity drawdown approaches the limit.
